@@ -42,7 +42,7 @@ export function Walnut({ trajectory, dropping, onLanded }: WalnutProps) {
     let i = 0
     while (i < trajectory.length - 1 && trajectory[i + 1].time < t) i++
 
-    if (i >= trajectory.length - 1) {
+    if (i >= trajectory.length - 2) {
       // Landed
       const final = trajectory[trajectory.length - 1]
       ref.current.position.set(final.position[0], final.position[1], final.position[2])

@@ -22,7 +22,7 @@ export interface DropResult {
 }
 
 export interface GameState {
-  phase: 'aiming' | 'dropping' | 'result' | 'gameover'
+  phase: 'moving' | 'swing-power' | 'swing-aim' | 'dropping' | 'result' | 'gameover'
   round: number
   maxRounds: number
   score: number
@@ -30,19 +30,25 @@ export interface GameState {
   wind: Wind
   power: number
   angle: number
+  crowPosition: Vector3Tuple
+  swingPowerAccuracy: number | null   // 0.0 = perfect, 1.0 = worst
+  swingAimDeviation: number | null    // -1.0 to 1.0 (hook to slice)
   walnutPosition: Vector3Tuple | null
   lastResult: DropResult | null
 }
 
 export const INITIAL_STATE: GameState = {
-  phase: 'aiming',
+  phase: 'moving',
   round: 1,
   maxRounds: 10,
   score: 0,
   bestScore: Number(localStorage.getItem('karasu-best') ?? '0'),
   wind: { x: 0, z: 0, strength: 0 },
-  power: 0,
+  power: 5,
   angle: 0,
+  crowPosition: [0, 12, 2],
+  swingPowerAccuracy: null,
+  swingAimDeviation: null,
   walnutPosition: null,
   lastResult: null,
 }

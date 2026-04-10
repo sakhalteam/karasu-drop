@@ -1,4 +1,6 @@
 import type { GameState, Wind } from '../game/types'
+import type { SwingPhase } from '../game/useSwingMeter'
+import { SwingMeter } from './SwingMeter'
 
 function WindArrow({ wind }: { wind: Wind }) {
   const angle = Math.atan2(wind.z, wind.x) * (180 / Math.PI)
@@ -29,22 +31,20 @@ function WindArrow({ wind }: { wind: Wind }) {
   )
 }
 
-function PowerMeter({ power, onPowerChange, disabled }: {
+function PowerMeter({ power, onPowerChange }: {
   power: number
   onPowerChange: (p: number) => void
-  disabled: boolean
 }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       <span style={{ opacity: 0.7, fontSize: 14, minWidth: 50 }}>Power:</span>
       <input
         type="range"
-        min={0}
+        min={1}
         max={10}
         step={0.1}
         value={power}
         onChange={e => onPowerChange(Number(e.target.value))}
-        disabled={disabled}
         style={{ width: 120, accentColor: '#ff4444' }}
       />
       <span style={{ fontSize: 14, minWidth: 30 }}>{power.toFixed(1)}</span>
@@ -52,10 +52,9 @@ function PowerMeter({ power, onPowerChange, disabled }: {
   )
 }
 
-function AngleDial({ angle, onAngleChange, disabled }: {
+function AngleDial({ angle, onAngleChange }: {
   angle: number
   onAngleChange: (a: number) => void
-  disabled: boolean
 }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -67,7 +66,6 @@ function AngleDial({ angle, onAngleChange, disabled }: {
         step={1}
         value={angle}
         onChange={e => onAngleChange(Number(e.target.value))}
-        disabled={disabled}
         style={{ width: 120, accentColor: '#44aaff' }}
       />
       <span style={{ fontSize: 14, minWidth: 30 }}>{angle}°</span>
@@ -77,14 +75,20 @@ function AngleDial({ angle, onAngleChange, disabled }: {
 
 interface HUDProps {
   state: GameState
-  onDrop: () => void
+  swingPhase: SwingPhase
+  swingNeedle: number
+  swingPowerNeedle: number | null
   onNext: () => void
+  onRetry: () => void
   onRestart: () => void
   onPowerChange: (p: number) => void
   onAngleChange: (a: number) => void
 }
 
-export function HUD({ state, onDrop, onNext, onRestart, onPowerChange, onAngleChange }: HUDProps) {
+export function HUD({
+  state, swingPhase, swingNeedle, swingPowerNeedle,
+  onNext, onRetry, onRestart, onPowerChange, onAngleChange,
+}: HUDProps) {
   const overlay: React.CSSProperties = {
     position: 'absolute',
     top: 0,
@@ -103,6 +107,8 @@ export function HUD({ state, onDrop, onNext, onRestart, onPowerChange, onAngleCh
     padding: '12px 16px',
     border: '1px solid rgba(255,255,255,0.08)',
   }
+
+  const isSwinging = state.phase === 'swing-power' || state.phase === 'swing-aim'
 
   return (
     <div style={overlay}>
@@ -126,6 +132,18 @@ export function HUD({ state, onDrop, onNext, onRestart, onPowerChange, onAngleCh
         </div>
       </div>
 
+      {/* Debug phase indicator (bottom right) */}
+      <div style={{
+        position: 'absolute',
+        bottom: 16,
+        right: 16,
+        fontSize: 12,
+        opacity: 0.4,
+        fontFamily: 'monospace',
+      }}>
+        phase: {state.phase}
+      </div>
+
       {/* Bottom controls */}
       <div style={{
         position: 'absolute',
@@ -138,34 +156,46 @@ export function HUD({ state, onDrop, onNext, onRestart, onPowerChange, onAngleCh
         gap: 8,
         pointerEvents: 'auto',
       }}>
-        {state.phase === 'aiming' && (
+        {/* Moving phase — sliders + hint */}
+        {state.phase === 'moving' && (
           <div style={{ ...panel, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <AngleDial angle={state.angle} onAngleChange={onAngleChange} disabled={false} />
-            <PowerMeter power={state.power} onPowerChange={onPowerChange} disabled={false} />
-            <button onClick={onDrop} style={buttonStyle('#ff4444')}>
-              Drop! 🥜
-            </button>
+            <AngleDial angle={state.angle} onAngleChange={onAngleChange} />
+            <PowerMeter power={state.power} onPowerChange={onPowerChange} />
+            <div style={{
+              textAlign: 'center',
+              fontSize: 13,
+              opacity: 0.5,
+              marginTop: 4,
+            }}>
+              WASD to move — SPACE to drop
+            </div>
           </div>
         )}
 
-        {state.phase === 'result' && state.lastResult && (
+        {/* Swing meter */}
+        {isSwinging && (
+          <div style={panel}>
+            <SwingMeter
+              phase={swingPhase}
+              needle={swingNeedle}
+              powerNeedle={swingPowerNeedle}
+            />
+          </div>
+        )}
+
+        {/* Result — hit */}
+        {state.phase === 'result' && state.lastResult?.targetHit && (
           <div style={{ ...panel, textAlign: 'center' }}>
-            {state.lastResult.targetHit ? (
-              <>
-                <div style={{ fontSize: 18, fontWeight: 700, color: '#44ff88' }}>
-                  Hit: {state.lastResult.targetHit.label}!
-                </div>
-                <div style={{ fontSize: 24, fontWeight: 800 }}>
-                  +{state.lastResult.score}
-                </div>
-                {state.lastResult.bonusLabel && (
-                  <div style={{ fontSize: 14, color: '#ffaa00' }}>
-                    {state.lastResult.bonusLabel}
-                  </div>
-                )}
-              </>
-            ) : (
-              <div style={{ fontSize: 16, opacity: 0.6 }}>Miss! The walnut rolls away...</div>
+            <div style={{ fontSize: 18, fontWeight: 700, color: '#44ff88' }}>
+              Hit: {state.lastResult.targetHit.label}!
+            </div>
+            <div style={{ fontSize: 24, fontWeight: 800 }}>
+              +{state.lastResult.score}
+            </div>
+            {state.lastResult.bonusLabel && (
+              <div style={{ fontSize: 14, color: '#ffaa00' }}>
+                {state.lastResult.bonusLabel}
+              </div>
             )}
             <button onClick={onNext} style={{ ...buttonStyle('#44aaff'), marginTop: 8 }}>
               Next Round →
@@ -173,6 +203,17 @@ export function HUD({ state, onDrop, onNext, onRestart, onPowerChange, onAngleCh
           </div>
         )}
 
+        {/* Result — miss */}
+        {state.phase === 'result' && !state.lastResult?.targetHit && (
+          <div style={{ ...panel, textAlign: 'center' }}>
+            <div style={{ fontSize: 16, opacity: 0.6 }}>Miss! The walnut rolls away...</div>
+            <button onClick={onRetry} style={{ ...buttonStyle('#ffaa00'), marginTop: 8 }}>
+              Try Again
+            </button>
+          </div>
+        )}
+
+        {/* Game over */}
         {state.phase === 'gameover' && (
           <div style={{ ...panel, textAlign: 'center' }}>
             <div style={{ fontSize: 24, fontWeight: 800 }}>Game Over</div>

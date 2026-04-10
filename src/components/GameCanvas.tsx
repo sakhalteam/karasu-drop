@@ -2,7 +2,9 @@ import { Canvas } from '@react-three/fiber'
 import { CityScene } from './CityScene'
 import { Crow } from './Crow'
 import { Walnut } from './Walnut'
-import { AimIndicator } from './AimIndicator'
+import { LandingPredictor } from './LandingPredictor'
+import { CameraController } from './CameraController'
+import { useCrowMovement } from '../game/useCrowMovement'
 import type { GameState } from '../game/types'
 import type { TrajectoryPoint } from '../game/physics'
 import type { Level } from '../game/levels'
@@ -12,35 +14,46 @@ interface GameCanvasProps {
   level: Level
   trajectory: TrajectoryPoint[]
   onLanded: () => void
+  onCrowPosition: (pos: [number, number, number]) => void
 }
 
-export function GameCanvas({ state, level, trajectory, onLanded }: GameCanvasProps) {
+function Scene({ state, level, trajectory, onLanded, onCrowPosition }: GameCanvasProps) {
+  const { posRef, isMoving } = useCrowMovement(state.phase === 'moving', onCrowPosition)
+
   return (
-    <Canvas
-      camera={{ position: [0, 16, 10], fov: 45, near: 0.1, far: 100 }}
-      style={{ width: '100%', height: '100%' }}
-      gl={{ antialias: true }}
-    >
-      <ambientLight intensity={0.3} />
-      <directionalLight position={[5, 15, 5]} intensity={0.8} />
-      <hemisphereLight color="#334" groundColor="#111" intensity={0.4} />
+    <>
+      <ambientLight intensity={0.7} />
+      <directionalLight position={[8, 20, 5]} intensity={1.2} color="#fff8e7" />
+      <hemisphereLight color="#87CEEB" groundColor="#8B7355" intensity={0.6} />
+      <fog attach="fog" args={['#c8e0f0', 40, 80]} />
 
-      {/* Faint fog for depth */}
-      <fog attach="fog" args={['#0a0a15', 15, 35]} />
-
+      <CameraController targetRef={posRef} />
       <CityScene targets={level.targets} />
-      <Crow angle={state.angle} />
-      <AimIndicator
-        angle={state.angle}
+      <Crow posRef={posRef} angle={state.angle} isMoving={isMoving} />
+      <LandingPredictor
+        crowPosRef={posRef}
         power={state.power}
+        angle={state.angle}
         wind={state.wind}
-        visible={state.phase === 'aiming'}
+        visible={state.phase === 'moving'}
       />
       <Walnut
         trajectory={trajectory}
         dropping={state.phase === 'dropping'}
         onLanded={onLanded}
       />
+    </>
+  )
+}
+
+export function GameCanvas(props: GameCanvasProps) {
+  return (
+    <Canvas
+      camera={{ position: [0, 26, 14], fov: 50, near: 0.1, far: 200 }}
+      style={{ width: '100%', height: '100%' }}
+      gl={{ antialias: true }}
+    >
+      <Scene {...props} />
     </Canvas>
   )
 }

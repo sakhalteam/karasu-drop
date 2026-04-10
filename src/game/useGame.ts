@@ -1,8 +1,10 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { GameState, DropResult } from './types'
+import type { Vector3Tuple } from 'three'
 import { INITIAL_STATE } from './types'
 import { simulateDrop, checkTargetHit, type TrajectoryPoint } from './physics'
 import { generateWind, getLevel } from './levels'
+import { useSwingMeter, type SwingResult } from './useSwingMeter'
 
 export function useGame() {
   const [state, setState] = useState<GameState>({
@@ -11,36 +13,78 @@ export function useGame() {
   })
 
   const trajectoryRef = useRef<TrajectoryPoint[]>([])
-
   const level = getLevel(0)
 
-  const drop = useCallback(() => {
-    setState(prev => {
-      if (prev.phase !== 'aiming') return prev
+  // Snapshot crow position from the movement system
+  const crowPosSnapshot = useRef<Vector3Tuple>([0, 12, 2])
+  // Stash current power/angle for the swing callback
+  const stateRef = useRef(state)
+  stateRef.current = state
 
-      const crowPos: [number, number, number] = [0, 12, 2]
-      const trajectory = simulateDrop(crowPos, prev.power, prev.angle, prev.wind)
-      trajectoryRef.current = trajectory
+  const setCrowPosition = useCallback((pos: Vector3Tuple) => {
+    crowPosSnapshot.current = [...pos] as Vector3Tuple
+  }, [])
 
-      const landing = trajectory[trajectory.length - 1].position
-      const hit = checkTargetHit(landing, level.targets)
+  // Called when swing meter completes (both presses done)
+  const onSwingComplete = useCallback((result: SwingResult) => {
+    const s = stateRef.current
+    const effectivePower = s.power * result.powerMultiplier
+    const effectiveAngle = s.angle + result.aimDeviation
 
-      const dropScore = hit ? hit.target.points : 0
-      const bonus = hit && hit.distance < hit.target.radius * 0.3
-        ? Math.round(hit.target.points * 0.5)
-        : 0
-      const totalScore = dropScore + bonus
+    const trajectory = simulateDrop(
+      s.crowPosition,
+      effectivePower,
+      effectiveAngle,
+      s.wind,
+    )
+    trajectoryRef.current = trajectory
 
-      const result: DropResult = {
-        landingPosition: landing,
-        targetHit: hit?.target ?? null,
-        score: totalScore,
-        bonusLabel: bonus > 0 ? 'Bullseye!' : null,
-      }
+    const landing = trajectory[trajectory.length - 1].position
+    const hit = checkTargetHit(landing, level.targets)
 
-      return { ...prev, phase: 'dropping', lastResult: result }
-    })
+    const dropScore = hit ? hit.target.points : 0
+    const bonus = hit && hit.distance < hit.target.radius * 0.3
+      ? Math.round(hit.target.points * 0.5)
+      : 0
+
+    const dropResult: DropResult = {
+      landingPosition: landing,
+      targetHit: hit?.target ?? null,
+      score: dropScore + bonus,
+      bonusLabel: bonus > 0 ? 'Bullseye!' : null,
+    }
+
+    setState(prev => ({ ...prev, phase: 'dropping', lastResult: dropResult }))
   }, [level.targets])
+
+  const swing = useSwingMeter(onSwingComplete)
+
+  // SPACE key handler — drives the whole flow
+  useEffect(() => {
+    const handleSpace = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return
+      e.preventDefault()
+
+      const phase = stateRef.current.phase
+
+      if (phase === 'moving') {
+        setState(prev => ({
+          ...prev,
+          phase: 'swing-power' as const,
+          crowPosition: [...crowPosSnapshot.current] as Vector3Tuple,
+        }))
+        swing.start()
+      } else if (phase === 'swing-power') {
+        setState(prev => ({ ...prev, phase: 'swing-aim' as const }))
+        swing.press()
+      } else if (phase === 'swing-aim') {
+        swing.press() // triggers onSwingComplete → sets phase to 'dropping'
+      }
+    }
+
+    window.addEventListener('keydown', handleSpace)
+    return () => window.removeEventListener('keydown', handleSpace)
+  }, [swing])
 
   const finishDrop = useCallback(() => {
     setState(prev => {
@@ -59,41 +103,59 @@ export function useGame() {
       }
       return {
         ...prev,
-        phase: 'aiming',
+        phase: 'moving',
         round: prev.round + 1,
         wind: generateWind(),
-        power: 0,
-        angle: 0,
+        swingPowerAccuracy: null,
+        swingAimDeviation: null,
         walnutPosition: null,
         lastResult: null,
       }
     })
   }, [])
 
+  // Miss → retry (back to moving without consuming a round)
+  const retry = useCallback(() => {
+    trajectoryRef.current = []
+    swing.reset()
+    setState(prev => ({
+      ...prev,
+      phase: 'moving',
+      swingPowerAccuracy: null,
+      swingAimDeviation: null,
+      walnutPosition: null,
+      lastResult: null,
+      wind: generateWind(),
+    }))
+  }, [swing])
+
   const restart = useCallback(() => {
+    swing.reset()
+    trajectoryRef.current = []
     setState({
       ...INITIAL_STATE,
       bestScore: Number(localStorage.getItem('karasu-best') ?? '0'),
       wind: generateWind(),
     })
-    trajectoryRef.current = []
-  }, [])
+  }, [swing])
 
   const setPower = useCallback((p: number) => {
-    setState(prev => (prev.phase === 'aiming' ? { ...prev, power: p } : prev))
+    setState(prev => (prev.phase === 'moving' ? { ...prev, power: p } : prev))
   }, [])
 
   const setAngle = useCallback((a: number) => {
-    setState(prev => (prev.phase === 'aiming' ? { ...prev, angle: a } : prev))
+    setState(prev => (prev.phase === 'moving' ? { ...prev, angle: a } : prev))
   }, [])
 
   return {
     state,
     level,
     trajectory: trajectoryRef.current,
-    drop,
+    swing,
+    setCrowPosition,
     finishDrop,
     nextRound,
+    retry,
     restart,
     setPower,
     setAngle,

@@ -7,9 +7,11 @@ export default function App() {
     state,
     level,
     trajectory,
-    drop,
+    swing,
+    setCrowPosition,
     finishDrop,
     nextRound,
+    retry,
     restart,
     setPower,
     setAngle,
@@ -22,11 +24,15 @@ export default function App() {
         level={level}
         trajectory={trajectory}
         onLanded={finishDrop}
+        onCrowPosition={setCrowPosition}
       />
       <HUD
         state={state}
-        onDrop={drop}
+        swingPhase={swing.phase}
+        swingNeedle={swing.needle}
+        swingPowerNeedle={swing.powerNeedle}
         onNext={nextRound}
+        onRetry={retry}
         onRestart={restart}
         onPowerChange={setPower}
         onAngleChange={setAngle}
